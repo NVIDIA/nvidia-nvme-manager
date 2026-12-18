@@ -26,6 +26,7 @@
 #include <xyz/openbmc_project/State/Decorator/Health/server.hpp>
 #include <xyz/openbmc_project/State/Decorator/OperationalStatus/server.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 
@@ -247,7 +248,13 @@ class NVMeDevice :
      *  Used by nvme-manager FW update handler to report update state. */
     void setFwUpdateProgress(uint32_t percent, OperationStatus status);
 
+    /** Query the active firmware revision and publish it on the D-Bus thread.
+     */
+    void refreshFirmwareVersion();
+
   private:
+    void readFirmwareVersion(size_t retryCount);
+
     std::shared_ptr<sdbusplus::asio::connection> conn;
     sdbusplus::asio::object_server& objServer;
     boost::asio::steady_timer scanTimer;

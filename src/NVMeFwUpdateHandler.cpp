@@ -499,7 +499,8 @@ void runFwUpdate(const std::shared_ptr<sdbusplus::asio::connection>& conn,
             std::promise<std::pair<std::error_code, nvme_status_field>>>();
         auto futCommit = pCommit->get_future();
         intf->adminFwCommit(
-            eid, NVME_FW_COMMIT_CA_REPLACE_AND_ACTIVATE, fwUpdateSlot, false,
+            eid, NVME_FW_COMMIT_CA_REPLACE_AND_ACTIVATE_IMMEDIATE, fwUpdateSlot,
+            false,
             [pCommit](const std::error_code& ec, nvme_status_field status) {
             pCommit->set_value({ec, status});
         });
@@ -540,6 +541,10 @@ void runFwUpdate(const std::shared_ptr<sdbusplus::asio::connection>& conn,
         lg2::info("FW update EID {EID} completed in {MS} ms", "EID",
                   static_cast<int>(eid), "MS", ms);
         logUpdateSuccessful(conn, deviceInfo, args.version, objPath);
+        if (auto drive = weakDrive.lock())
+        {
+            drive->refreshFirmwareVersion();
+        }
         setProgress(100, OperationStatus::Completed);
         return;
     }
