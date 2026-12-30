@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <phosphor-logging/lg2.hpp>
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -925,6 +926,54 @@ void NVMeDevice::setFwUpdateProgress(uint32_t percent, OperationStatus status)
                       [self{shared_from_this()}, percent, status]() {
         self->Progress::progress(percent);
         self->Progress::status(status);
+    });
+}
+
+void NVMeDevice::refreshFirmwareVersion()
+{
+    boost::asio::post(conn->get_io_context(), [weak{weak_from_this()}]() {
+        auto self = weak.lock();
+        if (!self || self->operationsCancelled)
+        {
+            return;
+        }
+        self->readFirmwareVersion(0);
+    });
+}
+
+void NVMeDevice::readFirmwareVersion(size_t retryCount)
+{
+    getIntf()->adminIdentify(
+        eid, nvme_identify_cns::NVME_IDENTIFY_CNS_CTRL, NVME_NSID_NONE, 0,
+        identifyRspLength,
+        [weak{weak_from_this()}, retryCount](const std::error_code& ec,
+                                             std::span<uint8_t> data) {
+        auto self = weak.lock();
+        if (!self || self->operationsCancelled)
+        {
+            return;
+        }
+        if (ec ||
+            data.size() < offsetof(nvme_id_ctrl, fr) + sizeof(nvme_id_ctrl::fr))
+        {
+            if (retryCount < maxIdentifyCmdRetry)
+            {
+                self->readFirmwareVersion(retryCount + 1);
+                return;
+            }
+            lg2::warning(
+                "FW update EID {EID}: failed to refresh firmware version: {ERR}",
+                "EID", self->eid, "ERR",
+                ec ? ec.message() : "short Identify Controller response");
+            return;
+        }
+        // NVMe-MI dispatches this callback on the main I/O context.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto* id = reinterpret_cast<const nvme_id_ctrl*>(data.data());
+        self->Version::version(stripString(std::span<const char, 8>(id->fr)));
+#ifdef FIRMWARE_INVENTORY
+        self->updateSoftwareInventory();
+#endif
     });
 }
 
